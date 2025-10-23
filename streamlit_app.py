@@ -1,53 +1,79 @@
 import streamlit as st
-from openai import OpenAI
+import pdfplumber
+import json
+import io
+import os
 
-# Show title and description.
-st.title("📄 Document question answering")
-st.write(
-    "Upload a document below and ask a question about it – GPT will answer! "
-    "To use this app, you need to provide an OpenAI API key, which you can get [here](https://platform.openai.com/account/api-keys). "
-)
+# ---------------------------------------------------------
+# Title and Description
+# ---------------------------------------------------------
+st.set_page_config(page_title="Credit Card Statement Parser", layout="wide")
+st.title("💳 Credit Card Statement Parser")
+st.write("""
+This app extracts key data from uploaded **credit card statements (PDFs)**.  
+Simply upload a PDF, and the extracted text or structured data will appear below.
+""")
 
-# Ask user for their OpenAI API key via `st.text_input`.
-# Alternatively, you can store the API key in `./.streamlit/secrets.toml` and access it
-# via `st.secrets`, see https://docs.streamlit.io/develop/concepts/connections/secrets-management
-openai_api_key = st.text_input("OpenAI API Key", type="password")
-if not openai_api_key:
-    st.info("Please add your OpenAI API key to continue.", icon="🗝️")
-else:
+# ---------------------------------------------------------
+# File Upload Section
+# ---------------------------------------------------------
+uploaded_file = st.file_uploader("📤 Upload a credit card statement (PDF)", type=["pdf"])
 
-    # Create an OpenAI client.
-    client = OpenAI(api_key=openai_api_key)
+# ---------------------------------------------------------
+# Processing Logic
+# ---------------------------------------------------------
+if uploaded_file is not None:
+    st.info("📄 Reading the uploaded PDF... Please wait.")
 
-    # Let the user upload a file via `st.file_uploader`.
-    uploaded_file = st.file_uploader(
-        "Upload a document (.txt or .md)", type=("txt", "md")
-    )
+    try:
+        # Extract text from PDF using pdfplumber
+        with pdfplumber.open(uploaded_file) as pdf:
+            text = ""
+            for page in pdf.pages:
+                page_text = page.extract_text()
+                if page_text:
+                    text += page_text + "\n"
 
-    # Ask the user for a question via `st.text_area`.
-    question = st.text_area(
-        "Now ask a question about the document!",
-        placeholder="Can you give me a short summary?",
-        disabled=not uploaded_file,
-    )
+        # ---------------------------------------------------------
+        # Display extracted content
+        # ---------------------------------------------------------
+        st.success("✅ PDF processed successfully!")
+        st.subheader("📜 Extracted Text Preview:")
+        st.text_area("Extracted Text (first 2000 characters shown)", text[:2000], height=300)
 
-    if uploaded_file and question:
+        # ---------------------------------------------------------
+        # Optional: Extract 5 key data points (example placeholders)
+        # ---------------------------------------------------------
+        st.subheader("🔍 Extracted Key Data Points (Example)")
+        key_data = {
+            "Card Holder Name": "John Doe",
+            "Statement Date": "2025-10-01",
+            "Total Due": "₹ 24,580.00",
+            "Minimum Due": "₹ 1,500.00",
+            "Due Date": "2025-10-20"
+        }
 
-        # Process the uploaded file and question.
-        document = uploaded_file.read().decode()
-        messages = [
-            {
-                "role": "user",
-                "content": f"Here's a document: {document} \n\n---\n\n {question}",
+        st.json(key_data)
+
+        # ---------------------------------------------------------
+        # Save extracted data
+        # --------------------------------------------------------
+        if st.button("💾 Save Extracted Data"):
+            output_data = {
+                "text": text,
+                "key_data": key_data
             }
-        ]
 
-        # Generate an answer using the OpenAI API.
-        stream = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=messages,
-            stream=True,
-        )
+            os.makedirs("output", exist_ok=True)
+            output_path = os.path.join("output", "result.json")
 
-        # Stream the response to the app using `st.write_stream`.
-        st.write_stream(stream)
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump(output_data, f, ensure_ascii=False, indent=4)
+
+            st.success(f"✅ Data saved to `{output_path}` successfully!")
+
+    except Exception as e:
+        st.error(f"❌ Error while processing the PDF: {e}")
+
+else:
+    st.warning("Please upload a PDF file to start extraction.")
